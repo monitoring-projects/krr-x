@@ -18,6 +18,7 @@ from robusta_krr.core.abstract import formatters
 from robusta_krr.core.abstract.strategies import BaseStrategy
 from robusta_krr.core.models.config import Config
 from robusta_krr.core.runner import Runner, publish_input_error
+from robusta_krr.host.cli import app as host_app
 from robusta_krr.utils.version import get_version
 
 app = typer.Typer(
@@ -26,6 +27,7 @@ app = typer.Typer(
     no_args_is_help=True,
     help="IMPORTANT: Run `krr simple --help` to see all cli flags!",
 )
+app.add_typer(host_app, name="host", rich_help_panel="Linux Host")
 
 # NOTE: Disable insecure request warnings, as it might be expected to use self-signed certificates inside the cluster
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
