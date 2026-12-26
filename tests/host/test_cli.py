@@ -9,9 +9,16 @@ from robusta_krr.core.models.config import Config
 from robusta_krr.host import cli as host_cli
 from robusta_krr.host.models import (
     HostIdentity,
+    HostPerfCollectorFamilyStatus,
+    HostPerfCollectorStatusReport,
+    HostPerfMetricSummary,
     HostPerformanceBatch,
     HostPerformanceReport,
     HostPerformanceResult,
+    HostPerfReport,
+    HostPerfScenarioSummary,
+    HostPerfTrendMetricSummary,
+    HostPerfTrendReport,
     HostRecommendationBatch,
     HostRecommendationResult,
     ResourceAssessment,
@@ -367,3 +374,219 @@ def test_host_analyze_all_host_json_uses_batch_contract(monkeypatch):
     assert '"analysis_type": "system_performance"' in result.stdout
     assert '"analysis_scenario": "all"' in result.stdout
     assert '"inventory_series_count": 1' in result.stdout
+
+
+def _sample_perf_report():
+    identity = HostIdentity(name="worker-a", kind="hostname", source_label="nodename")
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return HostPerfReport(
+        analysis_scenario="scheduler-pressure",
+        identity=identity,
+        window_start=start,
+        window_end=start + timedelta(hours=1),
+        step_seconds=300,
+        rate_window_seconds=300,
+        percentile=95,
+        minimum_samples=10,
+        minimum_coverage=0.8,
+        metrics={
+            "node_perf_cpu_migrations_total": HostPerfMetricSummary(
+                metric_name="node_perf_cpu_migrations_total",
+                unit="events_per_second_per_cpu",
+                status="available",
+                series_count=4,
+                cpu_series_count=4,
+                sample_count=48,
+                expected_sample_count=48,
+                coverage=1.0,
+                percentile_rate=1.0,
+            )
+        },
+        scenario=HostPerfScenarioSummary(
+            name="scheduler-pressure",
+            status="evidence_coincident",
+            valid_sample_count=12,
+            expected_sample_count=12,
+            coverage=1.0,
+            positive_sample_count=4,
+            coincident_sample_count=2,
+        ),
+    )
+
+
+def test_host_perf_help_registers_use_case_commands_without_kubernetes(monkeypatch):
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("host mode must not create a Kubernetes client")
+
+    monkeypatch.setattr(Config, "get_kube_client", fail_if_called)
+    result = runner.invoke(app, ["host", "perf", "--help"], terminal_width=220)
+
+    assert result.exit_code == 0
+    command = get_command(app).commands["host"].commands["perf"]
+    assert set(command.commands) == {
+        "status",
+        "scheduler-pressure",
+        "page-fault-pressure",
+        "hardware-trend",
+    }
+    assert "Purpose:" in result.stdout
+    assert "matched workload" in result.stdout
+
+    for name in command.commands:
+        help_result = runner.invoke(app, ["host", "perf", name, "--help"], terminal_width=220)
+        assert help_result.exit_code == 0
+        assert "Purpose:" in help_result.stdout
+        assert "Use" in help_result.stdout
+
+
+def test_host_perf_scheduler_command_defaults_to_focused_table(monkeypatch):
+    class FakeClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    captured = {}
+
+    def fake_analyze(**kwargs):
+        captured.update(kwargs)
+        return _sample_perf_report()
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("host mode must not create a Kubernetes client")
+
+    monkeypatch.setattr(Config, "get_kube_client", fail_if_called)
+    monkeypatch.setattr(host_cli, "PrometheusReadClient", FakeClient)
+    monkeypatch.setattr(host_cli, "analyze_host_perf", fake_analyze)
+    monkeypatch.setattr(host_cli, "print_host_perf_table", lambda _batch: print("PERF_TABLE"))
+
+    result = runner.invoke(
+        app,
+        [
+            "host",
+            "perf",
+            "scheduler-pressure",
+            "--prometheus-url",
+            "http://metrics.example",
+            "--host",
+            "worker-a",
+            "--cpu",
+            "3",
+        ],
+    )
+
+    assert result.exit_code == 0, result.stdout + result.stderr
+    assert "PERF_TABLE" in result.stdout
+    assert captured["analysis_scenario"] == "scheduler-pressure"
+    assert captured["cpu_filter"] == "3"
+    assert captured["max_points"] == 10000
+
+
+def test_host_perf_status_reports_family_inventory(monkeypatch):
+    class FakeClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    identity = HostIdentity(name="worker-a", kind="hostname", source_label="nodename")
+    report = HostPerfCollectorStatusReport(
+        identity=identity,
+        checked_at=now,
+        status="available",
+        success=True,
+        families={
+            "node_perf_cpu_migrations_total": HostPerfCollectorFamilyStatus(
+                metric_name="node_perf_cpu_migrations_total",
+                status="available",
+                series_count=4,
+                cpu_series_count=4,
+            )
+        },
+    )
+    monkeypatch.setattr(host_cli, "PrometheusReadClient", FakeClient)
+    monkeypatch.setattr(host_cli, "analyze_host_perf_collector_status", lambda **_kwargs: report)
+
+    result = runner.invoke(
+        app,
+        [
+            "host",
+            "perf",
+            "status",
+            "--prometheus-url",
+            "http://metrics.example",
+            "--host",
+            "worker-a",
+            "--formatter",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.stdout + result.stderr
+    assert '"node_perf_cpu_migrations_total"' in result.stdout
+    assert '"cpu_series_count": 4' in result.stdout
+
+
+def test_host_perf_hardware_trend_cli_parses_timezone_windows(monkeypatch):
+    class FakeClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    identity = HostIdentity(name="worker-a", kind="hostname", source_label="nodename")
+    report = HostPerfTrendReport(
+        identity=identity,
+        baseline_start=start,
+        baseline_end=start + timedelta(hours=1),
+        comparison_start=start + timedelta(days=1),
+        comparison_end=start + timedelta(days=1, hours=1),
+        step_seconds=300,
+        rate_window_seconds=300,
+        percentile=95,
+        minimum_samples=10,
+        minimum_coverage=0.8,
+        metrics={
+            "node_perf_instructions_total": HostPerfTrendMetricSummary(
+                metric_name="node_perf_instructions_total",
+                unit="events_per_second_per_cpu",
+                status="available",
+                common_cpu_series_count=4,
+                baseline_percentile_rate=100,
+                comparison_percentile_rate=110,
+                delta_rate=10,
+                change_percent=10,
+            )
+        },
+    )
+    captured = {}
+
+    def fake_analyze(**kwargs):
+        captured.update(kwargs)
+        return report
+
+    monkeypatch.setattr(host_cli, "PrometheusReadClient", FakeClient)
+    monkeypatch.setattr(host_cli, "analyze_host_perf_hardware_trend", fake_analyze)
+    result = runner.invoke(
+        app,
+        [
+            "host",
+            "perf",
+            "hardware-trend",
+            "--prometheus-url",
+            "http://metrics.example",
+            "--host",
+            "worker-a",
+            "--baseline-start",
+            "2026-01-01T00:00:00Z",
+            "--baseline-end",
+            "2026-01-01T01:00:00Z",
+            "--comparison-start",
+            "2026-01-02T00:00:00Z",
+            "--comparison-end",
+            "2026-01-02T01:00:00Z",
+            "--formatter",
+            "json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.stdout + result.stderr
+    assert captured["baseline_start"].utcoffset().total_seconds() == 0
+    assert captured["comparison_start"] > captured["baseline_end"]
+    assert '"node_exporter_perf_hardware_trend"' in result.stdout

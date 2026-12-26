@@ -5,8 +5,10 @@ evidence-only performance analysis from the repository Docker image. Host mode
 reads existing node-exporter metrics from a Prometheus-compatible endpoint; it
 does not need a Kubernetes configuration.
 
-For scenario meanings, output semantics, metric coverage, query bounds, and
-available options, see [Linux host performance analysis](linux-host-performance-analysis.md).
+For `host analyze` scenarios, output semantics, metric coverage, query bounds,
+and options, see [Linux host performance analysis](linux-host-performance-analysis.md).
+For low-level node-exporter `perf` scenarios and collector enablement, see
+[Node-exporter perf analysis](node-exporter-perf-analysis.md).
 
 ## Build the image
 
@@ -134,6 +136,23 @@ seconds. Adjust the bounded analysis with `--window-days`, `--step-seconds`,
 `--match-label name=value` to filter or disambiguate a centralized inventory.
 If any target fails, the command prints its row and exits non-zero after the
 table or JSON document.
+
+## Check node-exporter perf data
+
+The image defaults to the Kubernetes `simple` command, so explicitly provide
+the host subcommand after the image name:
+
+```sh
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host perf status \
+  --prometheus-url http://prometheus.example.org:9090
+```
+
+The `status` command checks collector success and supported event-family
+presence. Use `scheduler-pressure`, `page-fault-pressure`, or `hardware-trend`
+for focused analysis; see [Node-exporter perf analysis](node-exporter-perf-analysis.md)
+for use cases, all CLI options, Prometheus checks, and node-exporter flags.
 
 ## Capacity targets and data coverage
 
