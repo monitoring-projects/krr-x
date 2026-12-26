@@ -8,7 +8,16 @@ from urllib.parse import urlparse
 import requests
 
 from .identity import HOSTNAME_LABELS, HostIdentityError, parse_instance, resolve_host_identity
-from .metrics import CPU_PRESSURE_METRIC, MEMORY_PRESSURE_METRICS, SCHEDSTAT_WAITING_METRIC, VMSTAT_METRIC_UNITS
+from .metrics import (
+    CPU_PRESSURE_METRIC,
+    MEMORY_PRESSURE_METRICS,
+    PERF_COLLECTOR_SUCCESS_METRIC,
+    PERF_COUNTER_METRICS,
+    PERF_METRIC_UNITS,
+    PERF_PER_CPU_METRICS,
+    SCHEDSTAT_WAITING_METRIC,
+    VMSTAT_METRIC_UNITS,
+)
 from .models import HostTarget
 
 
@@ -447,3 +456,64 @@ class HostPrometheusProvider:
         selector = build_target_selector(target, match_labels)
         query = _named_rate_query(tuple(VMSTAT_METRIC_UNITS), selector, rate_window_seconds)
         return self.client.query_range(query, start, end, step_seconds, max_points)
+
+    def perf_counter_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+        step_seconds: int,
+        rate_window_seconds: int,
+        max_points: int,
+        metric_names: Sequence[str],
+        cpu_filter: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        allowed_metrics = tuple(PERF_METRIC_UNITS)
+        selected_metrics = tuple(metric_names)
+        if (
+            not selected_metrics
+            or len(set(selected_metrics)) != len(selected_metrics)
+            or any(name not in allowed_metrics for name in selected_metrics)
+        ):
+            raise ValueError("perf metric names must be a unique nonempty subset of the fixed allow-list")
+        if rate_window_seconds <= 0:
+            raise ValueError("rate_window_seconds must be positive")
+        if cpu_filter is not None and not re.fullmatch(r"[0-9]+", cpu_filter):
+            raise ValueError("CPU filter must be a nonnegative logical CPU number")
+        queries = []
+        for metric_name in selected_metrics:
+            metric_selector = selector
+            if cpu_filter is not None and metric_name in PERF_PER_CPU_METRICS:
+                metric_selector = _append_matcher(
+                    metric_selector,
+                    "cpu={}".format(json.dumps(cpu_filter)),
+                )
+            queries.append(_named_rate_query((metric_name,), metric_selector, rate_window_seconds))
+        query = " or ".join(queries)
+        return self.client.query_range(query, start, end, step_seconds, max_points)
+
+    def perf_collector_inventory_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        success_selector = _append_matcher(selector, 'collector="perf"')
+        queries = [
+            'label_replace({}{}, "source_metric", "{}", "__name__", ".*")'.format(
+                PERF_COLLECTOR_SUCCESS_METRIC,
+                success_selector,
+                PERF_COLLECTOR_SUCCESS_METRIC,
+            )
+        ]
+        for metric_name in PERF_COUNTER_METRICS:
+            queries.append(
+                'label_replace({}{}, "source_metric", "{}", "__name__", ".*")'.format(
+                    metric_name,
+                    selector,
+                    metric_name,
+                )
+            )
+        return self.client.query(" or ".join(queries))

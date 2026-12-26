@@ -314,6 +314,8 @@ for scenario use cases, signal and output semantics, query bounds, options,
 and interpretation limits. For container invocation, including the explicit
 command that overrides the image's Kubernetes default, see [Linux host
 commands from Docker](docs/linux-host-docker-usage.md).
+For lower-level per-CPU perf-counter scenarios and node-exporter enablement,
+see [Node-exporter perf analysis](docs/node-exporter-perf-analysis.md).
 </details>
 
 <details>

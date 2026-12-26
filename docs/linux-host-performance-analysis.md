@@ -5,6 +5,9 @@ evidence from metrics exposed by node-exporter. It is a read-only analysis
 command; it does not size Kubernetes workloads, calculate host capacity
 recommendations, change a host, or write to Prometheus.
 
+For lower-level per-CPU perf counters, use the focused `krr host perf`
+subcommands documented in [Node-exporter perf analysis](node-exporter-perf-analysis.md).
+
 Host analysis does not require Kubernetes discovery. It queries a
 Prometheus-compatible endpoint selected with `--prometheus-url` or
 `PROMETHEUS_URL`.
