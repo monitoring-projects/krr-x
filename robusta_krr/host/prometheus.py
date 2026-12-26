@@ -2,12 +2,13 @@ import json
 import math
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 import requests
 
 from .identity import HOSTNAME_LABELS, HostIdentityError, parse_instance, resolve_host_identity
+from .metrics import CPU_PRESSURE_METRIC, MEMORY_PRESSURE_METRICS, SCHEDSTAT_WAITING_METRIC, VMSTAT_METRIC_UNITS
 from .models import HostTarget
 
 
@@ -53,6 +54,18 @@ def _format_matchers(labels: Mapping[str, str], regex_label: Optional[Tuple[str,
 
 def _append_matcher(selector: str, matcher: str) -> str:
     return selector[:-1] + "," + matcher + "}"
+
+
+def _named_rate_query(metric_names: Sequence[str], selector: str, rate_window_seconds: int) -> str:
+    return " or ".join(
+        'label_replace(rate({}{}[{}s]), "source_metric", {}, "__name__", ".*")'.format(
+            metric_name,
+            selector,
+            rate_window_seconds,
+            json.dumps(metric_name),
+        )
+        for metric_name in metric_names
+    )
 
 
 def build_host_discovery_query(host: str, match_labels: Mapping[str, str]) -> str:
@@ -363,3 +376,74 @@ class HostPrometheusProvider:
             "node_memory_MemAvailable_bytes{}".format(selector), start, end, step_seconds, max_points
         )
         return total, available
+
+    def scheduler_waiting_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+        step_seconds: int,
+        rate_window_seconds: int,
+        max_points: int,
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        query = "sum(rate({}{}[{}s]))".format(SCHEDSTAT_WAITING_METRIC, selector, rate_window_seconds)
+        return self.client.query_range(query, start, end, step_seconds, max_points)
+
+    def scheduler_waiting_completeness_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+        step_seconds: int,
+        rate_window_seconds: int,
+        max_points: int,
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        per_cpu_series = "count by (cpu) (rate({}{}[{}s]))".format(
+            SCHEDSTAT_WAITING_METRIC, selector, rate_window_seconds
+        )
+        query = (
+            'count by (check) (label_replace({}, "check", "cpu_count", "cpu", ".*")) '
+            'or max by (check) (label_replace({}, "check", "max_per_cpu_series", "cpu", ".*"))'
+        ).format(per_cpu_series, per_cpu_series)
+        return self.client.query_range(query, start, end, step_seconds, max_points)
+
+    def pressure_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+        step_seconds: int,
+        rate_window_seconds: int,
+        max_points: int,
+        metric_names: Optional[Sequence[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        allowed_metrics = (CPU_PRESSURE_METRIC,) + MEMORY_PRESSURE_METRICS
+        selected_metrics = tuple(metric_names) if metric_names is not None else allowed_metrics
+        if (
+            not selected_metrics
+            or len(set(selected_metrics)) != len(selected_metrics)
+            or any(name not in allowed_metrics for name in selected_metrics)
+        ):
+            raise ValueError("pressure metric names must be a unique nonempty subset of the fixed allow-list")
+        query = _named_rate_query(selected_metrics, selector, rate_window_seconds)
+        return self.client.query_range(query, start, end, step_seconds, max_points)
+
+    def vmstat_series(
+        self,
+        target: HostTarget,
+        match_labels: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+        step_seconds: int,
+        rate_window_seconds: int,
+        max_points: int,
+    ) -> List[Dict[str, Any]]:
+        selector = build_target_selector(target, match_labels)
+        query = _named_rate_query(tuple(VMSTAT_METRIC_UNITS), selector, rate_window_seconds)
+        return self.client.query_range(query, start, end, step_seconds, max_points)
