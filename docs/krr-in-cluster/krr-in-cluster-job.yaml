@@ -109,7 +109,8 @@ spec:
             - /bin/sh
             - -c
             - "python krr.py simple   --max-workers 3 --width 2048 "
-          image: robustadev/krr:v1.17.0
+          # Replace <release-tag> with a version published to GHCR.
+          image: ghcr.io/monitoring-projects/krr-x:<release-tag>
           imagePullPolicy: Always
           name: krr
           resources:
