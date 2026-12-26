@@ -13,6 +13,8 @@ HostResultStatus = Literal[
     "error",
 ]
 
+HostPerformanceAnalysisScenario = Literal["cpu_scheduling_delay", "memory_pressure_reclaim", "all"]
+
 
 class HostIdentity(pd.BaseModel):
     name: str
@@ -76,3 +78,82 @@ class HostRecommendationBatch(pd.BaseModel):
     inventory_series_count: int
     result_count: int
     results: List[HostRecommendationResult]
+
+
+class HostSignalSummary(pd.BaseModel):
+    metric_name: str
+    unit: str
+    status: Literal["available", "missing", "ambiguous", "insufficient_data"]
+    sample_count: int = 0
+    expected_sample_count: int = 0
+    coverage: float = 0.0
+    p50_rate: Optional[float] = None
+    percentile_rate: Optional[float] = None
+    max_rate: Optional[float] = None
+    positive_interval_count: int = 0
+    invalid_sample_count: int = 0
+    caveats: List[str] = pd.Field(default_factory=list)
+
+
+class HostPerformanceScenario(pd.BaseModel):
+    name: Literal["cpu_scheduling_delay", "memory_pressure_reclaim"]
+    status: Literal[
+        "host_signals_coincident",
+        "single_signal_observed",
+        "no_host_signal_observed",
+        "metrics_unavailable",
+        "insufficient_data",
+    ]
+    valid_interval_count: int = 0
+    expected_sample_count: int = 0
+    coverage: float = 0.0
+    positive_interval_count: int = 0
+    coincident_interval_count: int = 0
+    supporting_signals: List[str] = pd.Field(default_factory=list)
+    caveats: List[str] = pd.Field(default_factory=list)
+
+
+class HostPerformanceReport(pd.BaseModel):
+    schema_version: Literal["1.1"] = "1.1"
+    resource_domain: Literal["linux_host"] = "linux_host"
+    analysis_type: Literal["system_performance"] = "system_performance"
+    analysis_scenario: HostPerformanceAnalysisScenario = "all"
+    identity: HostIdentity
+    window_start: datetime
+    window_end: datetime
+    step_seconds: int
+    rate_window_seconds: int
+    percentile: float
+    minimum_samples: int
+    minimum_coverage: float
+    cpu_context: Optional[ResourceAssessment] = None
+    memory_context: Optional[ResourceAssessment] = None
+    signals: Dict[str, HostSignalSummary]
+    scenarios: List[HostPerformanceScenario]
+    caveats: List[str] = pd.Field(default_factory=list)
+
+
+class HostPerformanceResult(pd.BaseModel):
+    host: str
+    status: HostResultStatus
+    identity: Optional[HostIdentity] = None
+    raw_labels: List[Dict[str, str]] = pd.Field(default_factory=list)
+    report: Optional[HostPerformanceReport] = None
+    error: Optional[str] = None
+
+
+class HostPerformanceBatch(pd.BaseModel):
+    schema_version: Literal["1.1"] = "1.1"
+    resource_domain: Literal["linux_host"] = "linux_host"
+    analysis_type: Literal["system_performance"] = "system_performance"
+    analysis_scenario: HostPerformanceAnalysisScenario = "all"
+    inventory_series_count: int
+    result_count: int
+    window_start: datetime
+    window_end: datetime
+    step_seconds: int
+    rate_window_seconds: int
+    percentile: float
+    minimum_samples: int
+    minimum_coverage: float
+    results: List[HostPerformanceResult]

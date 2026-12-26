@@ -1,8 +1,12 @@
-# Linux Host Recommendations from Docker
+# Linux Host Commands from Docker
 
-This guide runs KRR-X's Linux-host CPU and memory analysis from the repository
-Docker image. Host mode reads existing node-exporter metrics from a
-Prometheus-compatible endpoint; it does not need a Kubernetes configuration.
+This guide runs KRR-X's Linux-host CPU/memory recommendations and
+evidence-only performance analysis from the repository Docker image. Host mode
+reads existing node-exporter metrics from a Prometheus-compatible endpoint; it
+does not need a Kubernetes configuration.
+
+For scenario meanings, output semantics, metric coverage, query bounds, and
+available options, see [Linux host performance analysis](linux-host-performance-analysis.md).
 
 ## Build the image
 
@@ -62,21 +66,74 @@ docker run --rm --network host \
   --formatter table
 ```
 
-To request JSON for all hosts, use `--formatter json` and redirect stdout on
-the Docker host:
+## Analyze system-performance evidence
+
+Choose a focused scenario based on the question. `cpu-scheduling` correlates
+scheduler waiting with CPU PSI and utilization context; use it when host
+latency or throughput suggests runnable-task delay. `memory-pressure`
+correlates memory PSI with available-memory context and vmstat reclaim, fault,
+swap, and OOM activity; use it when investigating host memory stalls or
+reclaim:
 
 ```sh
 docker run --rm --network host \
   krr-x:local \
-  python krr.py host recommend \
+  python krr.py host analyze cpu-scheduling \
   --prometheus-url http://prometheus.example.org:9090 \
-  --formatter json > host-recommendations.json
+  --window-days 5
+
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host analyze memory-pressure \
+  --prometheus-url http://prometheus.example.org:9090 \
+  --window-days 5
 ```
 
-The all-host JSON document contains a result for each normalized host. A
-per-host query or identity error remains in the result instead of removing
-that host from the output. If any target fails, the command exits non-zero
-after printing the table or JSON results.
+Each command defaults to one focused table per host and shows only its
+scenario's context, signal state, coverage, and data gaps. `+N/M` in event
+columns means positive query intervals, not an event total. Missing or
+ambiguous signals remain explicit and are never treated as zero. Use
+`--host worker-01` to limit analysis to one host; omit `--host` for a bounded,
+sequential inventory run with one row per normalized host. This is not a
+cross-host aggregate.
+
+Use `krr.py host analyze --help` to see each command's purpose and use cases.
+The broader `all` scenario is explicit and reports both scenario families
+together; prefer a focused command to avoid unrelated evidence.
+
+`--formatter json` emits a versioned `1.1` report with the selected
+`analysis_scenario`. A focused report contains only the selected scenario's
+signals and context. With `--host` it is a single report; without it, the
+result is a batch with one report or explicit error per host. `table` is the
+default formatter.
+
+```sh
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host analyze memory-pressure \
+  --prometheus-url http://prometheus.example.org:9090 \
+  --window-days 5 \
+  --formatter json > host-performance.json
+```
+
+Without `--host`, the default inventory cap is 64 raw series (maximum 256);
+exceeding it fails rather than silently truncating. Including the inventory
+GET, the all-target request bounds are `1 + 8N` for `cpu-scheduling`,
+`1 + 6N` for `memory-pressure`, and `1 + 11N` for `all`, where `N` is the
+inventory series count. A separate inventory preflight adds one GET. Host
+queries run sequentially. These are client-side bounds, not measured
+server-side query-cost guarantees.
+
+Each scenario defaults to a 14-day window, 300-second query step and rate
+window, p95, at least 100 samples, and 80% coverage. The command caps each
+range query at 10,000 points, each response at 16 MiB, and each request at 20
+seconds. Adjust the bounded analysis with `--window-days`, `--step-seconds`,
+`--rate-window-seconds`, `--percentile`, `--minimum-samples`,
+`--minimum-coverage`, `--max-query-points`, `--max-response-bytes`, or
+`--timeout-seconds` only to match the analysis you intend to run. Use
+`--match-label name=value` to filter or disambiguate a centralized inventory.
+If any target fails, the command prints its row and exits non-zero after the
+table or JSON document.
 
 ## Capacity targets and data coverage
 
@@ -91,16 +148,16 @@ The following example values are not defaults; append
 `--cpu-target-utilization 0.70 --memory-target-utilization 0.80` to a command
 only when those targets match your own policy.
 
-The default lookback is 14 days, with a 5-minute query step and CPU rate
-window. The all-host table caption shows the effective lookback and query
-resolutions. If the selected endpoint has a shorter history, explicitly set
-`--window-days` to the history you intend to analyze; KRR-X does not silently
-truncate the window or lower the minimum-sample/80% coverage gates. A result
-below either gate is marked `insufficient_data`. The default maximum is
-10,000 points per range query, 16 MiB per API response, and 20 seconds per
-request. All-host mode issues one bounded inventory query and up to seven
-read-only queries per resolved host, sequentially. These are client-side
-limits, not a measurement or guarantee of Prometheus query cost.
+The default lookback for `host recommend` is 14 days, with a 5-minute query
+step and CPU rate window. The all-host table caption shows the effective
+lookback and query resolutions. If the selected endpoint has a shorter
+history, explicitly set `--window-days` to the history you intend to analyze;
+KRR-X does not silently truncate the window or lower the minimum-sample/80%
+coverage gates. A result below either gate is marked `insufficient_data`. The
+default maximum is 10,000 points per range query, 16 MiB per API response, and
+20 seconds per request. All-host mode issues one bounded inventory query and
+up to seven read-only queries per resolved host, sequentially. These are
+client-side limits, not a measurement or guarantee of Prometheus query cost.
 
 The JSON report schema is `1.1`; compared with `1.0`, it adds the
 `can_downsize` resource status and `reducible_capacity` amount. CPU candidates
@@ -125,7 +182,8 @@ command must be specified explicitly as shown above.
 
 The runtime image does not install the `krr` console script. Invoke the copied
 application from its `/app` working directory with `python krr.py`; do not use
-`krr host recommend`, `host recommend`, or a standalone `--` as the command.
+`krr host recommend`, `krr host analyze <scenario>`, `host recommend`,
+`host analyze <scenario>`, or a standalone `--` as the command.
 The image is intentionally minimal and omits common shell utilities such as
 `ls` and `env`, so prefer the one-shot command instead of interactive shell
 exploration.

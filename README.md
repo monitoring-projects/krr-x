@@ -181,11 +181,13 @@ You can install using brew (see above) on [WSL2](https://docs.brew.sh/Homebrew-o
 <details>
   <summary>Docker image, binaries, and airgapped installation (offline environments)</summary>
 
-You can download pre-built binaries from <a href="https://github.com/robusta-dev/krr/releases">Releases</a> or use the prebuilt Docker container. For example, the container for version 1.8.3 is:
+You can download pre-built binaries from <a href="https://github.com/monitoring-projects/krr-x/releases">Releases</a> or use the prebuilt GHCR container published for a release tag:
 
 ```
-us-central1-docker.pkg.dev/genuine-flight-317411/devel/krr:v1.8.3
+ghcr.io/monitoring-projects/krr-x:<release-tag>
 ```
+
+For unauthenticated pulls, the GHCR package must be public. If it is private, configure registry credentials in your runtime environment.
 
 We do **not** recommend installing KRR from source in airgapped environments due to the headache of installing Python dependencies. Use one of the above methods instead and contact us (via Slack, GitHub issues, or email) if you need assistance.
 </details>
@@ -282,9 +284,9 @@ KRR right-sizes your workloads using predetermined strategies. To uncover cost-s
 ## Usage
 
 <details>
-  <summary>Linux host CPU and memory recommendations</summary>
+  <summary>Linux host recommendations and performance analysis</summary>
 
-Host mode analyzes Linux systems from existing node-exporter metrics. A physical server and a VM use the same `linux_host` scope; the command does not require Kubernetes or libvirt discovery. Supply `--host` to analyze one target, or omit it to inventory and analyze all matching `node_uname_info` targets visible to the selected Prometheus endpoint.
+Host `recommend` mode analyzes Linux systems from existing node-exporter metrics. A physical server and a VM use the same `linux_host` scope; the command does not require Kubernetes or libvirt discovery. Supply `--host` to analyze one target, or omit it to inventory and analyze all matching `node_uname_info` targets visible to the selected Prometheus endpoint.
 
 The target hostname is resolved from `node`, `nodename`, or `hostname` labels first. A label can also use the explicit `hostname (IP)` or `IP (hostname)` form; the hostname becomes canonical and the parsed IP is retained as an alias. Otherwise the host portion of `instance` is used, with a bare IP as the final fallback. Conflicting identities fail closed. Use `--match-label name=value` to disambiguate targets in a centralized Prometheus.
 
@@ -298,11 +300,20 @@ krr host recommend \
 
 The utilization values above are examples, not defaults. Without an explicit target for a resource, KRR reports its observed percentile but does not create a capacity candidate. With a target, the candidate can be higher or lower than current capacity: `needs_capacity` marks an increase, `can_downsize` marks a lower candidate, and `meets_target` means the candidate equals current capacity. `reducible_capacity` reports the difference for a lower candidate. These are planning candidates only; KRR does not change host or VM configuration. CPU demand is measured as busy logical-core equivalents; iowait and steal are reported separately. CPU samples with missing per-logical-CPU mode coverage or duplicate raw series are excluded, and the candidate is suppressed if the remaining coverage is below the configured threshold or topology changes. Memory occupancy is estimated from `node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes`; that is a host-capacity planning proxy, not process RSS or workload demand. Confirm memory candidates with pressure or workload-scope evidence before acting. Single-host output is versioned JSON; all-host output defaults to the table described below.
 
-When `--host` is omitted, KRR analyzes targets sequentially and prints a Rich table in the style of KRR's Kubernetes table formatter, with host-specific CPU/memory columns. Use `--formatter json` for a versioned batch JSON document, or `--formatter table` to request the table explicitly. The default `--max-targets` cap is 64 inventory series (maximum 256); exceeding it fails rather than silently truncating results. Use `--match-label name=value` to filter a centralized Prometheus inventory or disambiguate targets.
+For evidence-only system-performance analysis, choose `cpu-scheduling` for
+scheduler/CPU-wait evidence or `memory-pressure` for memory-pressure evidence.
+Use the explicit `all` scenario only when both families are needed. `--host`
+is optional: omitting it analyzes the bounded target inventory sequentially
+and prints one row per normalized host, not a cluster-wide aggregate. The
+focused table is the default; use `--formatter json` for schema `1.1` details.
+These reports are host-wide observations, not workload attribution or causal
+diagnoses.
 
-Defaults are a 14-day window, 5-minute query step and CPU rate window, p95, at least 100 samples and 80% coverage, 10,000 points per range request, a 16 MiB response cap per API request, and a 20-second request timeout. The all-host table caption shows the effective window and query resolutions. Select `--window-days` explicitly when the store has a shorter history; KRR does not silently shorten the requested window or lower its coverage gates. CPU and memory target utilization remain unset unless supplied. These are client guardrails, not measured query-cost guarantees. Host mode uses read-only GET queries and does not add an exporter or write Prometheus series. Single-host and all-host JSON reports use schema version `1.1`. Provide `PROMETHEUS_URL` and, when needed, `PROMETHEUS_AUTH_HEADER` through a protected runtime environment; do not put credentials in command-line arguments.
-
-For Docker usage, including the explicit command needed to override the image's Kubernetes default, see [Linux host recommendations from Docker](./docs/linux-host-docker-usage.md).
+See [Linux host performance analysis](docs/linux-host-performance-analysis.md)
+for scenario use cases, signal and output semantics, query bounds, options,
+and interpretation limits. For container invocation, including the explicit
+command that overrides the image's Kubernetes default, see [Linux host
+commands from Docker](docs/linux-host-docker-usage.md).
 </details>
 
 <details>

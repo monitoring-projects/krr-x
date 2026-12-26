@@ -1,6 +1,7 @@
 docker buildx build \
   --build-arg BUILDKIT_INLINE_CACHE=1 \
   --platform linux/arm64,linux/amd64 \
-  --tag us-central1-docker.pkg.dev/genuine-flight-317411/devel/krr:${TAG} \
+  --label org.opencontainers.image.source=https://github.com/monitoring-projects/krr-x \
+  --tag ghcr.io/monitoring-projects/krr-x:${TAG} \
   --push \
   .

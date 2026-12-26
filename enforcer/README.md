@@ -16,6 +16,14 @@ Start by installing Robusta in your cluster using the [all-in-one installation g
 
 Once Robusta is running, you can install the KRR Enforcer as described below.
 
+## Container image
+
+The Helm chart uses `ghcr.io/monitoring-projects/krr-enforcer` with the tag
+from `helm/krr-enforcer/Chart.yaml`'s `appVersion`. The `Enforcer Tests and
+GHCR Publish` workflow can publish it from `main` after the tests pass; set
+`image_tag` to the chart's `appVersion`. Make the GHCR package public for
+unauthenticated cluster pulls, or configure the chart's `imagePullSecrets`.
+
 ## Enforcement Modes
 
 Enforcement can be configured globally or on a per-workload basis.
