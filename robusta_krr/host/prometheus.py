@@ -187,11 +187,15 @@ class PrometheusReadClient:
         self.timeout_seconds = timeout_seconds
         self.max_response_bytes = max_response_bytes
         self.session = session or requests.Session()
+        self.last_warnings: List[str] = []
+        self.last_infos: List[str] = []
         if headers:
             self.session.headers.update(headers)
 
     def _request(self, endpoint: str, params: Mapping[str, Any]) -> List[Dict[str, Any]]:
         url = "{}/api/v1/{}".format(self.base_url, endpoint)
+        self.last_warnings = []
+        self.last_infos = []
         response = None
         try:
             response = self.session.get(
@@ -226,6 +230,12 @@ class PrometheusReadClient:
         finally:
             if response is not None:
                 response.close()
+
+        if isinstance(body, dict):
+            warnings = body.get("warnings", [])
+            infos = body.get("infos", [])
+            self.last_warnings = [str(item) for item in warnings] if isinstance(warnings, list) else []
+            self.last_infos = [str(item) for item in infos] if isinstance(infos, list) else []
 
         if not isinstance(body, dict) or body.get("status") != "success":
             message = body.get("error", "unknown API error") if isinstance(body, dict) else "invalid response"

@@ -260,3 +260,28 @@ def test_cpu_mode_completeness_query_counts_missing_and_duplicate_sources():
         '(rate(node_cpu_seconds_total{instance="192.0.2.10:9100",job="node-exporter",'
         'mode=~"idle|iowait|steal"}[300s]))), "check", "max_per_cpu_series", "mode", ".*")'
     ]
+
+
+def test_read_client_preserves_and_resets_prometheus_info_and_warning_annotations():
+    session = FakeSession(
+        [
+            FakeResponse(
+                {
+                    "status": "success",
+                    "data": {"result": []},
+                    "infos": ["metric name does not use the recommended counter suffix"],
+                    "warnings": ["partial response"],
+                }
+            ),
+            FakeResponse({"status": "success", "data": {"result": []}}),
+        ]
+    )
+    client = PrometheusReadClient("http://metrics.example", session=session)
+
+    assert client.query("up") == []
+    assert client.last_infos == ["metric name does not use the recommended counter suffix"]
+    assert client.last_warnings == ["partial response"]
+
+    assert client.query("up") == []
+    assert client.last_infos == []
+    assert client.last_warnings == []

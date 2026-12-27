@@ -1,14 +1,19 @@
 # Linux Host Commands from Docker
 
 This guide runs KRR-X's Linux-host CPU/memory recommendations and
-evidence-only performance analysis from the repository Docker image. Host mode
-reads existing node-exporter metrics from a Prometheus-compatible endpoint; it
-does not need a Kubernetes configuration.
+evidence-only performance analysis from the repository Docker image. Host
+commands read existing node-exporter, PCP, or eBPF exporter metrics from a
+Prometheus-compatible endpoint; they do not need a Kubernetes configuration.
+The eBPF commands accept `--namespace` to filter Prometheus
+`kube_pod_info`; this does not load a kubeconfig or call the Kubernetes API.
 
 For `host analyze` scenarios, output semantics, metric coverage, query bounds,
 and options, see [Linux host performance analysis](linux-host-performance-analysis.md).
 For low-level node-exporter `perf` scenarios and collector enablement, see
 [Node-exporter perf analysis](node-exporter-perf-analysis.md).
+For PCP/eBPF scenarios, exporter prerequisites, Service-versus-target ports,
+and direct `/metrics` checks, see
+[PCP and eBPF host analysis](pcp-ebpf-host-analysis.md).
 
 ## Build the image
 
@@ -153,6 +158,49 @@ The `status` command checks collector success and supported event-family
 presence. Use `scheduler-pressure`, `page-fault-pressure`, or `hardware-trend`
 for focused analysis; see [Node-exporter perf analysis](node-exporter-perf-analysis.md)
 for use cases, all CLI options, Prometheus checks, and node-exporter flags.
+
+## Check PCP and eBPF exporter data
+
+These commands read metrics from Prometheus; they do not curl an exporter or
+change its configuration. On Linux Docker Engine, `--network host` lets the
+container use a Prometheus URL reachable from the host network. Use a URL
+reachable from inside the container on other Docker platforms.
+
+```sh
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host pcp status \
+  --prometheus-url http://prometheus.example.org:9090
+
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host pcp io-pressure \
+  --prometheus-url http://prometheus.example.org:9090 \
+  --window-minutes 30
+
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host ebpf status \
+  --prometheus-url http://prometheus.example.org:9090 \
+  --namespace metrics
+
+docker run --rm --network host \
+  krr-x:local \
+  python krr.py host ebpf block-io-latency \
+  --prometheus-url http://prometheus.example.org:9090 \
+  --namespace metrics \
+  --target-port 9435
+```
+
+The eBPF namespace is required for Prometheus `kube_pod_info` pod-IP-to-node
+mapping. `--target-port` must match the Prometheus `instance` port; it is not
+necessarily the Kubernetes Service port. Use `--host` to select one target,
+`--match-label name=value` to scope a centralized inventory, or
+`--formatter json` for the complete schema `1.0` report.
+
+See [PCP and eBPF host analysis](pcp-ebpf-host-analysis.md) for all subcommands,
+metric semantics, port discovery, upstream configuration references, and
+missing-versus-zero behavior.
 
 ## Capacity targets and data coverage
 

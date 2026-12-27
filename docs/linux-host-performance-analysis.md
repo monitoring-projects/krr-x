@@ -7,6 +7,8 @@ recommendations, change a host, or write to Prometheus.
 
 For lower-level per-CPU perf counters, use the focused `krr host perf`
 subcommands documented in [Node-exporter perf analysis](node-exporter-perf-analysis.md).
+PCP- and eBPF-exporter-backed host scenarios are documented separately in
+[PCP and eBPF host analysis](pcp-ebpf-host-analysis.md).
 
 Host analysis does not require Kubernetes discovery. It queries a
 Prometheus-compatible endpoint selected with `--prometheus-url` or

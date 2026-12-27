@@ -316,6 +316,9 @@ command that overrides the image's Kubernetes default, see [Linux host
 commands from Docker](docs/linux-host-docker-usage.md).
 For lower-level per-CPU perf-counter scenarios and node-exporter enablement,
 see [Node-exporter perf analysis](docs/node-exporter-perf-analysis.md).
+For PCP- and eBPF-exporter-backed scenarios, required metric families, endpoint
+ports, and exporter enablement, see
+[PCP and eBPF host analysis](docs/pcp-ebpf-host-analysis.md).
 </details>
 
 <details>

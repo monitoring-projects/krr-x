@@ -3,6 +3,7 @@ from typing import List, Optional
 
 import typer
 
+from .exporter_cli import ebpf_app, pcp_app
 from .identity import HostIdentityError
 from .models import (
     HostPerfAnalysisScenario,
@@ -984,3 +985,5 @@ def perf_hardware_trend(
 
 
 app.add_typer(perf_app, name="perf")
+app.add_typer(pcp_app, name="pcp")
+app.add_typer(ebpf_app, name="ebpf")
